@@ -1,0 +1,7 @@
+# Build outputs (see Makefile); test binaries have no extension
+/test_*
+!/test_*.c
+/vfrope_precision
+
+# Editor backups
+*.backup*
