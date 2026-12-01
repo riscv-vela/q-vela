@@ -1306,6 +1306,32 @@ static bool check_svukte_addr(CPURISCVState *env, vaddr addr)
 }
 
 /*
+ * WorldGuard: true when an access to @addr with @attrs is refused only because
+ * of the world it carries, i.e. a wgChecker sends it to its blocked region
+ * while the same access without a world (the trusted one) reaches another
+ * target. It only translates; nothing is accessed. Anything else, such as an
+ * unassigned address or an address no checker guards, is not a WG denial.
+ */
+static bool riscv_wg_denied(CPUState *cs, hwaddr addr, MemTxAttrs attrs,
+                            bool is_write)
+{
+    MemoryRegion *mr, *mr_any;
+    hwaddr xlat, len;
+
+    if (attrs.unspecified) {
+        return false;
+    }
+
+    RCU_READ_LOCK_GUARD();
+    len = 1;
+    mr = address_space_translate(cs->as, addr, &xlat, &len, is_write, attrs);
+    len = 1;
+    mr_any = address_space_translate(cs->as, addr, &xlat, &len, is_write,
+                                     MEMTXATTRS_UNSPECIFIED);
+    return mr != mr_any;
+}
+
+/*
  * get_physical_address - get the physical address for this virtual address
  *
  * Do a page table walk to obtain the physical address corresponding to a
@@ -1373,6 +1399,18 @@ static int get_physical_address(CPURISCVState *env, hwaddr *physical,
     }
 
     *ret_prot = 0;
+
+    /*
+     * WorldGuard: implicit page-table accesses are made on behalf of the
+     * hart, so they carry the hart's world, the same one riscv_cpu_tlb_fill()
+     * puts on the access they translate. Without this they go out as
+     * MEMTXATTRS_UNSPECIFIED, which the wgCheckers treat as the trusted world.
+     * Debug accesses (gdbstub, monitor) keep the unspecified attributes.
+     */
+    if (riscv_cpu_cfg(env)->ext_smwg && env->wid_to_mem_attrs && !is_debug) {
+        env->wid_to_mem_attrs(&attrs, riscv_cpu_wg_get_wid(env, mode),
+                              env->mwid);
+    }
 
     hwaddr base;
     int levels, ptidxbits, ptesize, vm, widened;
@@ -1486,6 +1524,13 @@ static int get_physical_address(CPURISCVState *env, hwaddr *physical,
                                                  MMUIdx_U, false, true,
                                                  is_debug, false);
 
+            if (vbase_ret == TRANSLATE_WG_FAIL) {
+                /*
+                 * A wgChecker refused a G-stage PTE read: an access fault.
+                 * Every other failure is still a guest-page fault.
+                 */
+                return TRANSLATE_WG_FAIL;
+            }
             if (vbase_ret != TRANSLATE_SUCCESS) {
                 if (fault_pte_addr) {
                     *fault_pte_addr = (base + idx * ptesize) >> 2;
@@ -1513,7 +1558,9 @@ static int get_physical_address(CPURISCVState *env, hwaddr *physical,
         }
 
         if (res != MEMTX_OK) {
-            return TRANSLATE_FAIL;
+            /* A wgChecker refusal is an access fault; other bus errors are not. */
+            return riscv_wg_denied(cs, pte_addr, attrs, false) ?
+                   TRANSLATE_WG_FAIL : TRANSLATE_FAIL;
         }
 
         if (riscv_cpu_sxl(env) == MXL_RV32) {
@@ -1703,6 +1750,13 @@ static int get_physical_address(CPURISCVState *env, hwaddr *physical,
          */
         MemoryRegion *mr;
         hwaddr l = sxlen_bytes, addr1;
+        /*
+         * WorldGuard: the A/D update is a write by the hart's world. The
+         * cmpxchg below writes host RAM directly, so ask the checker first.
+         */
+        if (riscv_wg_denied(cs, pte_addr, attrs, true)) {
+            return TRANSLATE_WG_FAIL;
+        }
         mr = address_space_translate(cs->as, pte_addr, &addr1, &l,
                                      false, MEMTXATTRS_UNSPECIFIED);
         if (memory_region_is_ram(mr)) {
@@ -1995,7 +2049,7 @@ bool riscv_cpu_tlb_fill(CPUState *cs, vaddr address, int size,
                  * level exception
                  */
                 first_stage_error = false;
-                if (ret != TRANSLATE_PMP_FAIL) {
+                if (ret != TRANSLATE_PMP_FAIL && ret != TRANSLATE_WG_FAIL) {
                     env->guest_phys_fault_addr = (im_address |
                                                   (address &
                                                    (TARGET_PAGE_SIZE - 1))) >> 2;
@@ -2027,7 +2081,7 @@ bool riscv_cpu_tlb_fill(CPUState *cs, vaddr address, int size,
         }
     }
 
-    if (ret == TRANSLATE_PMP_FAIL) {
+    if (ret == TRANSLATE_PMP_FAIL || ret == TRANSLATE_WG_FAIL) {
         pmp_violation = true;
     }
 

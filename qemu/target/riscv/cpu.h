@@ -119,7 +119,8 @@ enum {
     TRANSLATE_SUCCESS,
     TRANSLATE_FAIL,
     TRANSLATE_PMP_FAIL,
-    TRANSLATE_G_STAGE_FAIL
+    TRANSLATE_G_STAGE_FAIL,
+    TRANSLATE_WG_FAIL       /* refused by a WorldGuard checker: access fault */
 };
 
 /* Extension context status */
