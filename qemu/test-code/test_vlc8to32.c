@@ -11,7 +11,7 @@ int main(){
 	uint32_t  result[8]={0};
 	__asm__ volatile(
 			"vsetivli t0,8,e32,m1\n"
-			"mv x10,data\n"
+			"mv x10,%1\n"
 			".word 0x12056007\n"
 			"vse32.v v0,(%0)\n"
 			:
