@@ -1,3 +1,8 @@
+/*
+ * Source-register check for vadd.vx.
+ * Loads distinct data into v1..v8 and runs vadd.vx v9, v2, rs1:
+ * the result must come from v2 only (expected 14 15 16 17 18 19 20 21).
+ */
 #include <stdio.h>
 #include <stdint.h>
 

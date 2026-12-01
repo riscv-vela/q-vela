@@ -1,7 +1,13 @@
+/*
+ * Destination-register check for vadd.vx.
+ * Loads v9, runs vadd.vx v4, v9, rs1 and dumps element 0 of v1..v8:
+ * only v4 is written by the test (expected v4[0] = 10 + 5 = 15); the other
+ * registers are not initialised and just show that they were not targeted.
+ */
 #include <stdio.h>
 #include <stdint.h>
 
-#define VL 1  
+#define VL 1
 
 int main() {
 	uint8_t vector_mem[8] = {10, 20, 30, 40, 50, 60, 70, 80};

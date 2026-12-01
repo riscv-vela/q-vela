@@ -11,11 +11,12 @@ int main() {
 	__asm__ volatile (
 			"vsetvli t0, %2, e64, m1 \n"
 			"vle64.v v0, (%0) \n"
-			".word 0xC2074057 \n"
+			"mv a4, %1 \n"		/* the .word encodes rs1 as x14 (a4) */
+			".word 0xC2074057 \n"	/* vmspr.vx v0, v0, a4 */
 			"vse64.v v0, (%3) \n"
 			: 
 			: "r"(vs2), "r"(rs1), "r"(VL), "r"(result)
-		      	: "t0", "v0"
+		      	: "t0", "v0", "a4", "memory"
 			);
 
 	printf("Result Vector: ");
