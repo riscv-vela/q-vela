@@ -482,9 +482,14 @@ static int8_t lcw_apply_activation(GemminiState *gm, int32_t acc, uint8_t act) {
         acc = acc < 0 ? 0 : acc;
     } else if (act == IGELU || act == LAYERNORM) {
         /* Route through the same pre-activation as the matmul path (was RELU-only,
-         * silently dropping these). conv doesn't gather norm stats; with the
-         * stats cleared at conv-exec start they are 0, so LAYERNORM yields 0 and
-         * IGELU (needs only igelu_qb/qc=0) yields 0 — matching the reference.
+         * silently dropping these). conv + IGELU/LAYERNORM is an unsupported
+         * combination: conv issues no config_norm and gathers no norm stats, so
+         * the current device state (igelu_qb/qc, norm_mean/inv_stddev of
+         * norm_stat_id) is used as is. Nothing resets it at conv-exec start, so
+         * the result depends on what earlier programs configured; it is 0 only
+         * on a fresh device. loop_conv_ws_exec() warns when this is requested.
+         * acc_act is set to the conv activation and left set after the conv,
+         * so a later MVOUT without config_st keeps applying it.
          * SOFTMAX is intentionally excluded: it needs row-wise sum-exp passes the
          * conv never runs, and the reference leaves conv output unchanged for it. */
         gm->acc_act = act;
@@ -537,6 +542,13 @@ void loop_conv_ws_exec(GemminiState *gm, uint64_t rs1, uint64_t rs2) {
     const uint64_t weight_base = gm->lcw_weights;
     const uint64_t bias_base   = gm->lcw_bias;
     const uint64_t output_base = gm->lcw_output;
+
+    if (act == IGELU || act == LAYERNORM) {
+        qemu_log_mask(LOG_UNIMP,
+                      "LOOP_CONV_WS: activation %s is not supported for conv; "
+                      "the result depends on the current norm/IGELU device state\n",
+                      act == IGELU ? "IGELU" : "LAYERNORM");
+    }
 
     qemu_log("LOOP_CONV_WS: batches=%d orows=%d ocols=%d pochs=%d krows=%d kcols=%d kchs=%d stride=%d upad=%d lpad=%d\n",
              batches, orows, ocols, pochs, krows, kcols, kchs, stride, upad, lpad);
