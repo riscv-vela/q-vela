@@ -26,7 +26,8 @@
 (\* : Custom Instructions for LLM Acceleration)
 
 아래의 기능들은 현재 지원하지 않는다.
-- OS(Output Stationary) Mode 연산
+- Gemv_loop_ws(Compute_gemv), ternary_gemm_auto(Compute_ternary)의 OS(Output Stationary) Mode 연산 (기본 Compute는 OS Mode 지원)
+- Loop_conv_ws의 IGELU/LAYERNORM activation (미지원 조합으로, 결과가 장치에 남아 있는 norm/IGELU 설정에 따라 달라짐)
 - Counter 관련 기능 일체
 - Double Buffering (Gemv_loop_ws의 Spad재사용을 위해 비활성화)
 
